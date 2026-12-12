@@ -1,0 +1,65 @@
+
+name: Build UNFOLLOWER APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'unfollower-android-source.zip'
+      - '.github/workflows/android.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract source
+        run: |
+          unzip -q unfollower-android-source.zip -d source
+
+      - name: Fix Java Kotlin compatibility
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("source/unfollower-android-project/app/build.gradle.kts")
+          s = p.read_text()
+          marker = "    buildFeatures { compose = true }"
+          replacement = """    compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+
+          """ + marker
+          if 'jvmTarget = "17"' not in s:
+              if marker not in s:
+                  raise SystemExit("Gradle configuration marker not found")
+              p.write_text(s.replace(marker, replacement))
+          PY
+
+      - name: Build APK
+        run: |
+          gradle -p source/unfollower-android-project assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: UNFOLLOWER-APK
+          path: source/unfollower-android-project/app/build/outputs/apk/debug/app-debug.apk
